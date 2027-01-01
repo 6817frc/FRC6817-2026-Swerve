@@ -12,7 +12,7 @@ import frc.robot.Constants.FieldConstants;
 import frc.robot.Constants.OutreachTargetingConstants;
 
 import com.pathplanner.lib.commands.PathPlannerAuto;
-
+import com.pathplanner.lib.util.PathPlannerLogging;
 import com.pathplanner.lib.auto.NamedCommands;
 
 import frc.robot.subsystems.Intake;
@@ -23,6 +23,12 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.networktables.DoubleArrayPublisher;
+import edu.wpi.first.networktables.DoubleEntry;
+import edu.wpi.first.networktables.DoublePublisher;
+import edu.wpi.first.networktables.NetworkTable;
+import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StringPublisher;
 import edu.wpi.first.wpilibj.smartdashboard.Field2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
@@ -120,24 +126,51 @@ public class RobotContainer {
   private double leftStickY = 0;
   private double rightStickX = 0;
 
+  private DoubleEntry manualLaunchSpeedPub;
+  private DoublePublisher speedMultPub;
+  private StringPublisher outreachTargetPub;
+  private DoublePublisher maxHeightPub;
+  private DoubleArrayPublisher minValuesPub;
+  private DoubleArrayPublisher midValuesPub;
+  private DoubleArrayPublisher maxValuesPub;
+  private DoublePublisher outreachLaunchAnglePub;
+  private DoublePublisher outreachLaunchSpeedPub;
+
   /**
    * The container for the robot. Contains subsystems, OI devices, and commands.
    */
   public RobotContainer() {
+    NetworkTable table = NetworkTableInstance.getDefault().getTable("dashboard");
+    manualLaunchSpeedPub = table.getDoubleTopic("Manual Launch Speed").getEntry(0.6);
+    manualLaunchSpeedPub.set(0.6);
+    speedMultPub = table.getDoubleTopic("Speed Mult").publish();
+    outreachTargetPub = table.getStringTopic("Outreach Target").publish();
+    maxHeightPub = table.getDoubleTopic("Max Height").publish();
+    minValuesPub = table.getDoubleArrayTopic("min values").publish();
+    midValuesPub = table.getDoubleArrayTopic("mid values").publish();
+    maxValuesPub = table.getDoubleArrayTopic("max values").publish();
+    outreachLaunchAnglePub = table.getDoubleTopic("Outreach Launch Angle").publish();
+    outreachLaunchSpeedPub = table.getDoubleTopic("Outreach Launch Speed").publish();
+    
     configureDefaultCommands();
     // Configure the controller bindings
     configureMainBindings();
-    // Add auto chooser to smartdashboard
+    // Add auto chooser to the dashboard
     configureAutoChooser();
     // Configure commands for use in path planner
     configureAutoCommands();
-    SmartDashboard.putNumber("Launcher Speed", 0.6);
+
+    SmartDashboard.putData("Swerve Odometry", field);
+    PathPlannerLogging.setLogTargetPoseCallback((pose) -> {
+      field.getObject("target pose").setPose(pose);
+    });
   }
 
   private void configureDefaultCommands() {
     drivetrain.setDefaultCommand(new RunCommand(() -> {
       getDriveValues();
       drivetrain.drive(-leftStickX, leftStickY, -rightStickX, true, false, useAutoDrive, useAutoTurn);
+      field.setRobotPose(drivetrain.getPose());
     }, drivetrain));
     debug.setDefaultCommand(new RunCommand(() -> {
       switch (debug.checkControllerBindingsUpdate()) {
@@ -273,7 +306,7 @@ public class RobotContainer {
     driverController.y().onTrue(Commands.runOnce(() -> drivetrain.zeroHeading())); // button:Y - Reset field orientation
 
     driverController.a() // Shoot at a set speed
-        .whileTrue(Commands.run(() -> shooter.shoot(SmartDashboard.getNumber("Launcher Speed", 0.6))))
+        .whileTrue(Commands.run(() -> shooter.shoot(manualLaunchSpeedPub.get())))
         .onFalse(Commands.runOnce(() -> shooter.stopLaunch()));
 
     // Point at the outreach target and auto shoot
@@ -389,7 +422,7 @@ public class RobotContainer {
       speedMult *= driverController.leftBumper().getAsBoolean() ? 0.25 : 1;
     }
 
-    SmartDashboard.putNumber("Speed Mult", speedMult);
+    speedMultPub.set(speedMult);
 
     // Apply the speed multiplier
     leftStickX = leftStickX * speedMult;
@@ -418,8 +451,9 @@ public class RobotContainer {
     idealInverseTimeSquared = OutreachTargetingConstants.halfGravity
         / (idealStraightLineHeight - outreachTarget.getZ());
 
-    SmartDashboard.putString("Outreach Target", outreachTarget.toString());
-    SmartDashboard.putNumber("Max Height", calculatedMaxHeight);
+    outreachTargetPub.set(outreachTarget.toString());
+    maxHeightPub.set(calculatedMaxHeight);
+
     field.getObject("Outreach Target").setPose(outreachTarget.toPose2d());
   }
 
@@ -435,7 +469,7 @@ public class RobotContainer {
       launchAngle = OutreachTargetingConstants.minAngle;
       launchVelocity = Math
           .sqrt(inverseTimeSquared * (outreachTargetDistance * outreachTargetDistance + straightLineHeightSq));
-      SmartDashboard.putNumberArray("min values", new double[] { outreachTargetDistance, idealLaunchSlope,
+      minValuesPub.set(new double[] { outreachTargetDistance, idealLaunchSlope,
           straightLineHeight, straightLineHeightSq, inverseTimeSquared });
     } else if (idealLaunchSlope < OutreachTargetingConstants.maxSlope) {
       launchAngle = Math.toDegrees(Math.atan(idealLaunchSlope));
@@ -443,7 +477,7 @@ public class RobotContainer {
       // ideal values work
       launchVelocity = Math.sqrt(
           idealInverseTimeSquared * (outreachTargetDistance * outreachTargetDistance + idealStraightLineHeightSq));
-      SmartDashboard.putNumberArray("mid values", new double[] { outreachTargetDistance, idealLaunchSlope,
+      midValuesPub.set(new double[] { outreachTargetDistance, idealLaunchSlope,
           idealStraightLineHeight, idealStraightLineHeightSq, idealInverseTimeSquared });
     } else {
       // Recalculate inverseTimeSquared and straightLineHeight
@@ -454,11 +488,11 @@ public class RobotContainer {
       launchAngle = OutreachTargetingConstants.maxAngle;
       launchVelocity = Math
           .sqrt(inverseTimeSquared * (outreachTargetDistance * outreachTargetDistance + straightLineHeightSq));
-      SmartDashboard.putNumberArray("max values", new double[] { outreachTargetDistance, idealLaunchSlope,
+      maxValuesPub.set(new double[] { outreachTargetDistance, idealLaunchSlope,
           straightLineHeight, straightLineHeightSq, inverseTimeSquared });
     }
-    SmartDashboard.putNumber("Outreach Launch Angle", launchAngle);
-    SmartDashboard.putNumber("Outreach Launch Velocity", launchVelocity);
+    outreachLaunchAnglePub.set(launchAngle);
+    outreachLaunchSpeedPub.set(launchVelocity);
   }
 
   public void configureAutoCommands() {

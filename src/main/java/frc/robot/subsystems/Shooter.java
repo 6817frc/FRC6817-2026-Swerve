@@ -37,6 +37,8 @@ public class Shooter extends SubsystemBase {
   private final DoublePublisher distancePub;
   private final DoublePublisher launchAnglePub;
   private final DoublePublisher launchSpeedPub;
+  private final DoublePublisher tiltEncoderPub;
+  private final DoublePublisher indexerOutputCurrentPub;
 
   /** Creates a new Shooter. */
   public Shooter() {
@@ -78,6 +80,8 @@ public class Shooter extends SubsystemBase {
     distancePub = table.getDoubleTopic("Distance to hub").publish();
     launchAnglePub = table.getDoubleTopic("Launch Angle").publish();
     launchSpeedPub = table.getDoubleTopic("Launch Speed").publish();
+    tiltEncoderPub = table.getDoubleTopic("Shooter Hood").publish();
+    indexerOutputCurrentPub = table.getDoubleTopic("Indexer Output Current").publish();
   }
 
   /* Variables for the shooter functions */
@@ -201,6 +205,7 @@ public class Shooter extends SubsystemBase {
 
   @Override
   public void periodic() {
-    // This method will be called once per scheduler run
+    tiltEncoderPub.set(tiltEncoder.getPosition());
+    indexerOutputCurrentPub.set(m_shooterIndexer.getOutputCurrent());
   }
 }

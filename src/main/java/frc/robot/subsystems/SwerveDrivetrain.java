@@ -20,12 +20,15 @@ import edu.wpi.first.math.kinematics.ChassisSpeeds;
 import edu.wpi.first.math.kinematics.SwerveDriveKinematics;
 import edu.wpi.first.math.kinematics.SwerveModulePosition;
 import edu.wpi.first.math.kinematics.SwerveModuleState;
+import edu.wpi.first.networktables.BooleanArrayPublisher;
+import edu.wpi.first.networktables.DoublePublisher;
+import edu.wpi.first.networktables.NetworkTable;
 import edu.wpi.first.networktables.NetworkTableInstance;
+import edu.wpi.first.networktables.StringPublisher;
 import edu.wpi.first.networktables.StructPublisher;
 import edu.wpi.first.util.WPIUtilJNI;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.Timer;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 
 import com.studica.frc.AHRS;
@@ -145,8 +148,52 @@ public class SwerveDrivetrain extends SubsystemBase {
 	private PIDController yOffsetPID = new PIDController(2.5, 0, 0.1);
 	private PIDController turnOffsetPID = new PIDController(4, 0, 0.1);
 
+	private final DoublePublisher tagDistPub;
+	private final StringPublisher mt1PosePub;
+	private final StringPublisher idealPosePub;
+
+	private final BooleanArrayPublisher isAtSetpointPub;
+	private final DoublePublisher turnErrorPub;
+
+	private final DoublePublisher xOffsetPub;
+	private final DoublePublisher yOffsetPub;
+	private final DoublePublisher turnOffsetPub;
+
+	private final DoublePublisher FLTurnPositionPub;
+	private final DoublePublisher FRTurnPositionPub;
+	private final DoublePublisher BLTurnPositionPub;
+	private final DoublePublisher BRTurnPositionPub;
+
+	private final DoublePublisher imuYawPub;
+	private final DoublePublisher imuPitchPub;
+	private final DoublePublisher imuRollPub;
+
 	/** Creates a new Drivetrain. */
 	public SwerveDrivetrain() {
+		NetworkTableInstance inst = NetworkTableInstance.getDefault();
+		NetworkTable drivetrainTable = inst.getTable("drivetrain");
+		NetworkTable aprilTagTable = inst.getTable("aprilTag");
+
+		tagDistPub = aprilTagTable.getDoubleTopic("Tag Distance").publish();
+		mt1PosePub = aprilTagTable.getStringTopic("mt1 pose").publish();
+		idealPosePub = aprilTagTable.getStringTopic("Ideal Pose").publish();
+
+		isAtSetpointPub = aprilTagTable.getBooleanArrayTopic("Is At Setpoint").publish();
+		turnErrorPub = aprilTagTable.getDoubleTopic("Turn Error").publish();
+
+		xOffsetPub = aprilTagTable.getDoubleTopic("X Offset").publish();
+		yOffsetPub = aprilTagTable.getDoubleTopic("Y Offset").publish();
+		turnOffsetPub = aprilTagTable.getDoubleTopic("Turn Offset").publish();
+
+		FLTurnPositionPub = drivetrainTable.getDoubleTopic("FL Turning Position").publish();
+		FRTurnPositionPub = drivetrainTable.getDoubleTopic("FR Turning Position").publish();
+		BLTurnPositionPub = drivetrainTable.getDoubleTopic("BL Turning Position").publish();
+		BRTurnPositionPub = drivetrainTable.getDoubleTopic("BR Turning Position").publish();
+
+		imuYawPub = drivetrainTable.getDoubleTopic("IMU Yaw").publish();
+		imuPitchPub = drivetrainTable.getDoubleTopic("IMU Pitch").publish();
+		imuRollPub = drivetrainTable.getDoubleTopic("IMU Roll").publish();
+
 		// set virtual position for absolute encoder
 		m_frontLeft.calibrateVirtualPosition(FRONT_LEFT_VIRTUAL_OFFSET_RADIANS);
 		m_frontRight.calibrateVirtualPosition(FRONT_RIGHT_VIRTUAL_OFFSET_RADIANS);
@@ -203,8 +250,13 @@ public class SwerveDrivetrain extends SubsystemBase {
 			e.printStackTrace();
 		}
 
-		SmartDashboard.putNumber("wheelRadiusMeters", config.moduleConfig.wheelRadiusMeters);
-		SmartDashboard.putNumber("driveCurrentLimit", config.moduleConfig.driveCurrentLimit);
+		DoublePublisher wheelRadiusMetersPub = drivetrainTable.getDoubleTopic("wheelRadiusMeters").publish();
+		wheelRadiusMetersPub.set(config.moduleConfig.wheelRadiusMeters);
+		wheelRadiusMetersPub.close();
+
+		DoublePublisher driverCurrentLimitPub = drivetrainTable.getDoubleTopic("driveCurrentLimit").publish();
+		driverCurrentLimitPub.set(config.moduleConfig.driveCurrentLimit);
+		driverCurrentLimitPub.close();
 
 		AutoBuilder.configure(
 				this::getPose, // Robot pose supplier
@@ -266,6 +318,15 @@ public class SwerveDrivetrain extends SubsystemBase {
 		calculateTurnAngleUsingPidController();
 
 		publisher.set(getPose());
+
+		FLTurnPositionPub.set(m_frontLeft.getTurningAbsoluteEncoder().getPosition());
+		FRTurnPositionPub.set(m_frontRight.getTurningAbsoluteEncoder().getPosition());
+		BLTurnPositionPub.set(m_rearLeft.getTurningAbsoluteEncoder().getPosition());
+		BRTurnPositionPub.set(m_rearRight.getTurningAbsoluteEncoder().getPosition());
+
+		imuYawPub.set(m_gyro.getYaw());
+		imuPitchPub.set(m_gyro.getPitch());
+		imuRollPub.set(m_gyro.getRoll());
 	}
 
 	private void updateVisionMeasurement() {
@@ -294,8 +355,8 @@ public class SwerveDrivetrain extends SubsystemBase {
 
 		}
 		// LimelightHelpers.printPoseEstimate(mt1);
-		SmartDashboard.putNumber("Tag Distance", mt1.avgTagDist);
-		SmartDashboard.putString("mt1 pose", mt1.pose.toString());
+		tagDistPub.set(mt1.avgTagDist);
+		mt1PosePub.set(mt1.pose.toString());
 	}
 
 	/**
@@ -339,7 +400,7 @@ public class SwerveDrivetrain extends SubsystemBase {
 	public void drive(double xSpeed, double ySpeed, double rot, boolean fieldRelative, boolean rateLimit,
 			boolean autoMove, boolean autoTurn) {
 
-		SmartDashboard.putString("Ideal Pose", idealPose.toString());
+		idealPosePub.set(idealPose.toString());
 		double xSpeedCommanded;
 		double ySpeedCommanded;
 
@@ -395,13 +456,13 @@ public class SwerveDrivetrain extends SubsystemBase {
 
 		Pose2d currentPose = getPose();
 
-		SmartDashboard.putBooleanArray("Is At Error", new boolean[] {
+		isAtSetpointPub.set(new boolean[] {
 				xOffsetPID.atSetpoint(),
 				yOffsetPID.atSetpoint(),
 				turnOffsetPID.atSetpoint()
 		});
 
-		SmartDashboard.putNumber("Turn Error", turnOffsetPID.getError());
+		turnErrorPub.set(turnOffsetPID.getError());
 
 		xOffset = xOffsetPID.calculate(currentPose.getX());
 		yOffset = yOffsetPID.calculate(currentPose.getY());
@@ -411,9 +472,9 @@ public class SwerveDrivetrain extends SubsystemBase {
 		yOffset = Utils.clamp(yOffset, -2, 2);
 		turnOffset = Utils.clamp(turnOffset, -4, 4);
 
-		SmartDashboard.putNumber("X Offset", xOffset);
-		SmartDashboard.putNumber("Y Offset", yOffset);
-		SmartDashboard.putNumber("Turn Offset", turnOffset);
+		xOffsetPub.set(xOffset);
+		yOffsetPub.set(yOffset);
+		turnOffsetPub.set(turnOffset);
 
 		// Convert the commanded speeds into the correct units for the drivetrain
 		double xSpeedDelivered = xSpeedCommanded * DrivetrainConstants.MAX_SPEED_METERS_PER_SECOND;
@@ -615,22 +676,6 @@ public class SwerveDrivetrain extends SubsystemBase {
 	 */
 	public double getTurnRate() {
 		return m_gyro.getRate() * (DrivetrainConstants.kGyroReversed ? -1.0 : 1.0);
-	}
-
-	public SwerveModule getFrontLeftModule() {
-		return m_frontLeft;
-	}
-
-	public SwerveModule getFrontRightModule() {
-		return m_frontRight;
-	}
-
-	public SwerveModule getRearLeftModule() {
-		return m_rearLeft;
-	}
-
-	public SwerveModule getRearRightModule() {
-		return m_rearRight;
 	}
 
 	public AHRS getImu() {

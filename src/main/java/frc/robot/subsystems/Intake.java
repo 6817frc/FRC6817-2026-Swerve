@@ -8,6 +8,10 @@ import com.revrobotics.spark.FeedbackSensor;
 import com.revrobotics.spark.config.SparkBaseConfig.IdleMode;
 import com.revrobotics.spark.SparkLowLevel.MotorType;
 import com.revrobotics.spark.SparkClosedLoopController;
+
+import edu.wpi.first.networktables.DoublePublisher;
+import edu.wpi.first.networktables.NetworkTable;
+import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.utils.Ports;
 import com.revrobotics.ResetMode;
@@ -22,8 +26,11 @@ public class Intake extends SubsystemBase {
   SparkClosedLoopController intakeArmPID;
   AbsoluteEncoder armEncoder;
 
-  public Intake() {
+  private final DoublePublisher armPositionPub;
 
+  public Intake() {
+    NetworkTable table = NetworkTableInstance.getDefault().getTable("intake");
+    armPositionPub = table.getDoubleTopic("Intake Arm").publish();
     // This sets the configuration for the motor controlling the wheels of the
     // intake subsystem
     m_intakeWheels = new SparkMax(Ports.CAN.intakeWheels, MotorType.kBrushless);
@@ -106,12 +113,8 @@ public class Intake extends SubsystemBase {
     intakeArmPID.setSetpoint(armEncoder.getPosition(), ControlType.kPosition);
   }
 
-  public double getArmPosition() {
-    return armEncoder.getPosition();
-  }
-
   @Override
   public void periodic() {
-    // This method will be called once per scheduler run
+    armPositionPub.set(armEncoder.getPosition());
   }
 }
