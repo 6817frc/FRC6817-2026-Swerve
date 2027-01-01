@@ -6,7 +6,9 @@ package frc.robot.subsystems;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Rotation2d;
-import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import edu.wpi.first.networktables.DoublePublisher;
+import edu.wpi.first.networktables.NetworkTable;
+import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import com.revrobotics.spark.SparkMax;
 import com.revrobotics.spark.SparkBase.ControlType;
@@ -31,6 +33,10 @@ public class Shooter extends SubsystemBase {
   public final SparkMax m_shooterIndexer;
   public final SparkClosedLoopController tiltPID;
   public final AbsoluteEncoder tiltEncoder;
+
+  private final DoublePublisher distancePub;
+  private final DoublePublisher launchAnglePub;
+  private final DoublePublisher launchSpeedPub;
 
   /** Creates a new Shooter. */
   public Shooter() {
@@ -67,6 +73,11 @@ public class Shooter extends SubsystemBase {
         com.revrobotics.PersistMode.kNoPersistParameters);
     m_shooterIndexer.configure(indexConfig, ResetMode.kNoResetSafeParameters,
         com.revrobotics.PersistMode.kNoPersistParameters);
+    
+    NetworkTable table = NetworkTableInstance.getDefault().getTable("Shooter");
+    distancePub = table.getDoubleTopic("Distance to hub").publish();
+    launchAnglePub = table.getDoubleTopic("Launch Angle").publish();
+    launchSpeedPub = table.getDoubleTopic("Launch Speed").publish();
   }
 
   /* Variables for the shooter functions */
@@ -103,9 +114,9 @@ public class Shooter extends SubsystemBase {
     // 0.545238x+5.57024
     double launchSpeed = Math.max(0.54 * distance + 5.6, 6.9);
 
-    SmartDashboard.putNumber("Distance to hub", distance);
-    SmartDashboard.putNumber("Launch Angle", launchAngle);
-    SmartDashboard.putNumber("Launch Speed", launchSpeed);
+    distancePub.set(distance);
+    launchAnglePub.set(launchAngle);
+    launchSpeedPub.set(launchSpeed);
 
     setLaunchAngle(launchAngle);
     shootMeterPerSecond(launchSpeed);
